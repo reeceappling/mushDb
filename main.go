@@ -7,12 +7,25 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+
 	"github.com/google/uuid"
 	"github.com/markbates/goth"
 	"github.com/markbates/goth/gothic"
 	google3 "github.com/markbates/goth/providers/google"
 	"github.com/reeceappling/goUtils/v2/logging"
 	"github.com/reeceappling/goUtils/v2/utils"
+
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
 
 	rfid "github.com/reeceappling/mushDb/api"
 	"github.com/reeceappling/mushDb/api/env"
@@ -25,17 +38,6 @@ import (
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.uber.org/zap"
 	"golang.org/x/oauth2"
-	"io"
-	"net/http"
-	"net/url"
-	"os"
-	"os/signal"
-	"path/filepath"
-	"slices"
-	"strconv"
-	"strings"
-	"syscall"
-	"time"
 )
 
 var (
@@ -169,10 +171,16 @@ func main() {
 		}
 	}()
 
-	// Set up server
+	// Set up server and muxes
+	rootMux := http.NewServeMux()
+	apiMux := http.NewServeMux() // TODO: do this
+	webMux := http.NewServeMux() // TODO: do this
+	rfidMux := http.NewServeMux()
+	sensorDataMux := http.NewServeMux()
 	srv := &http.Server{
 		Addr:              ":" + strconv.Itoa(apiPort), // TODO: will this work for websockets?
 		ReadHeaderTimeout: 10 * time.Second,
+		Handler:           rootMux,
 	}
 
 	sigterm := make(chan os.Signal, 1)
@@ -210,12 +218,12 @@ func main() {
 	goth.UseProviders(googleAuthProvider, guestAuthProvider)
 	//gothic.Store = customSessionStore{} // TODO: REENABLE????
 
-	http.HandleFunc("/test", func(w http.ResponseWriter, r *http.Request) {
-		_, errr := w.Write([]byte("Hello World!"))
-		if errr != nil {
-			println("/test failure: " + errr.Error())
-		}
-	})
+	//http.HandleFunc("/test", func(w http.ResponseWriter, r *http.Request) {
+	//	_, errr := w.Write([]byte("Hello World!"))
+	//	if errr != nil {
+	//		println("/test failure: " + errr.Error())
+	//	}
+	//})
 
 	//providersMap := map[string]string{
 	//	"google": "google",
@@ -240,10 +248,13 @@ func main() {
 	tracerMiddleware := func(endpointName string) func(http.Handler) http.Handler {
 		return func(next http.Handler) http.Handler {
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { // TODO: re-disable next 3 lines if traces break things!
+				// TODO: remove the base domain from the url path?
 				f := zap.String("requestId", uuid.New().String())
 				newLogger := logging.GetLogger(r.Context()).With(f) // TODO: ensure ok!
 				newCtx := logging.SetLogger(r.Context(), newLogger)
 				newCtx = logging.SetSugaredLogger(newCtx, newLogger.Sugar())
+
+				// TODO: add the url path to the context?
 				//traceOpts := []trace.SpanStartOption{} // TODO: ???
 				//newCtx, span := appTracer.Start(r.Context(), endpointName, traceOpts...)
 				//defer span.End()
@@ -257,19 +268,42 @@ func main() {
 		panic("Error setting up middleware: " + err.Error())
 	}
 
-	// RFID HANDLERS
+	routeChildMux := func(pathWithoutTrailingSlash string, parent, child *http.ServeMux) {
+		parent.Handle(pathWithoutTrailingSlash+"/", http.StripPrefix(pathWithoutTrailingSlash, child))
+	}
+
 	println("Defining endpoints")
+
+	dbMux := http.NewServeMux()
+	rootMux.Handle("/db/", http.StripPrefix("/db", dbMux))       // TODO: remove later!
+	rootMux.Handle("/rfid/", http.StripPrefix("/rfid", rfidMux)) // TODO: remove after migration
+
 	println("Defining RFID endpoints")
+
+	routeChildMux("/api", rootMux, apiMux)
+	routeChildMux("/rfid", apiMux, rfidMux)
+	rfidWebsocketHandler := Middlewares(ctxMiddleware, wrapWriter, rfidMiddleware)(http.HandlerFunc(websocketSessions.ServerHandler)).ServeHTTP
+	rfidReaderHandler := Middlewares(tracerMiddleware("/rfid/read"), ctxMiddleware, wrapWriter, rfidMiddleware, authOrDenyMiddleware)(rfidReadHandler).ServeHTTP                 // TODO: OPTIONS // TODO: internal only?   //  OUTPUT IS BASE 2! // DONT ALLOW USERS TO DIRECTLY HIT THIS (req should come from webserver)
+	rfidWriterHandler := Middlewares(tracerMiddleware("/rfid/write"), ctxMiddleware, wrapWriter, rfidMiddleware, authOrDenyMiddleware)(rfidWriteHandler).ServeHTTP               // TODO: OPTIONS // INPUT IS BASE58. OUTPUT IS BASE 2! // DONT ALLOW USERS TO DIRECTLY HIT THIS (req should come from webserver)
+	rfidReadersHandler := Middlewares(tracerMiddleware("/rfid/readers"), ctxMiddleware, wrapWriter, rfidMiddleware, internalOnlyMiddleware)(getRfidReaderNamesHandler).ServeHTTP // TODO: OPTIONS // DONT ALLOW USERS TO DIRECTLY HIT THIS (req should come from webserver)
+	rfidClearHandler := Middlewares(tracerMiddleware("/rfid/clear"), ctxMiddleware, wrapWriter, rfidMiddleware, internalOnlyMiddleware)(clearRfidTagHandler).ServeHTTP           // TODO: OPTIONS // DONT ALLOW USERS TO DIRECTLY HIT THIS (req should come from webserver)
 	// Must be publicly available. (external)
 	// TODO: ADD OPTIONS method to all endpoints!
 	// TODO: NO TRACES ON /rfid/ws?
-	http.HandleFunc("/rfid/ws", Middlewares(ctxMiddleware, wrapWriter, rfidMiddleware)(http.HandlerFunc(websocketSessions.ServerHandler)).ServeHTTP) // TODO: was /rfid/ws // TODO: OPTIONS
+	//rfidHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	//
+	//})
 	// Must be internal to docker network
 	// TODO: split next 2 into get/post? or split next 4 into get/post/query/delete
-	http.HandleFunc("/rfid/read/{readerName}", Middlewares(tracerMiddleware("/rfid/read"), ctxMiddleware, wrapWriter, rfidMiddleware, authOrDenyMiddleware)(rfidReadHandler).ServeHTTP)         // TODO: OPTIONS // TODO: internal only?   //  OUTPUT IS BASE 2! // DONT ALLOW USERS TO DIRECTLY HIT THIS (req should come from webserver)
-	http.HandleFunc("/rfid/write/{writerName}", Middlewares(tracerMiddleware("/rfid/write"), ctxMiddleware, wrapWriter, rfidMiddleware, authOrDenyMiddleware)(rfidWriteHandler).ServeHTTP)      // TODO: OPTIONS // INPUT IS BASE58. OUTPUT IS BASE 2! // DONT ALLOW USERS TO DIRECTLY HIT THIS (req should come from webserver)
-	http.HandleFunc("/rfid/readers", Middlewares(tracerMiddleware("/rfid/readers"), ctxMiddleware, wrapWriter, rfidMiddleware, internalOnlyMiddleware)(getRfidReaderNamesHandler).ServeHTTP)    // TODO: OPTIONS // DONT ALLOW USERS TO DIRECTLY HIT THIS (req should come from webserver)
-	http.HandleFunc("/rfid/clear/{writerName}", Middlewares(tracerMiddleware("/rfid/clear"), ctxMiddleware, wrapWriter, rfidMiddleware, internalOnlyMiddleware)(clearRfidTagHandler).ServeHTTP) // TODO: OPTIONS // DONT ALLOW USERS TO DIRECTLY HIT THIS (req should come from webserver)
+	rfidMux.HandleFunc("/ws", rfidWebsocketHandler)
+	rfidMux.HandleFunc("/read/{readerName}", rfidReaderHandler)
+	rfidMux.HandleFunc("/write/{writerName}", rfidWriterHandler)
+	rfidMux.HandleFunc("/readers", rfidReadersHandler)
+	rfidMux.HandleFunc("/clear/{writerName}", rfidClearHandler)
+
+	//TODO:webHandler := handleWebrequests
+	// TODO: setup subhandlers
+	// RFID HANDLERS
 
 	// SERVER HANDLERS! (PASSTHROUGH) view, new, import
 	webHostPort := 3000
@@ -319,19 +353,20 @@ func main() {
 	corsAuthRateLimit := Middlewares(CorsAuthMiddleware, rateLimitCtxMiddleware)
 	// TODO: none of these log requests/responses. Consider adding wrapWriter middleware.
 	// loginPath GET=login page, POST=login, DELETE=logout
-	http.Handle(loginPath /* /login */, Middlewares(tracerMiddleware(loginPath), OptionsGetPost, corsAuthRateLimit, handleLoginMiddleware)(webProxyHandler))
-	http.Handle("/logout", Middlewares(tracerMiddleware("/logout"), OptionsGetOnly, corsAuthRateLimit)(handleLogout)) // TODO: make logout button in ts! POST?
-	http.Handle("/guestLogin", Middlewares(tracerMiddleware("/guestLogin"), OptionsPostOnly, rateLimitCtxMiddleware)(handleGuestLogin))
-	http.Handle("/isLoggedIn", Middlewares(tracerMiddleware("/isLoggedIn"), OptionsGetOnly, rateLimitCtxMiddleware)(handleIsLoggedIn))
-	// TODO: reenable for testing only! http.Handle("/testLogin/{emailEncoded}", rateLimitCtxMiddleware(OptionsPostOnly(handleTestLogin))) // TODO: remove later
-	http.Handle("/auth/{provider}", Middlewares(tracerMiddleware("/auth/{provider}"), OptionsGetOnly, corsAuthRateLimit)(authProviderHandler))   // TODO: getOnly ok?
-	http.Handle("/auth/{provider}/callback", Middlewares(tracerMiddleware("/auth/{provider}/callback"), corsAuthRateLimit)(authCallbackHandler)) // TODO: GET or POST?
+	rootMux.Handle("/", webMux) // Web AND root-level stuff
+	webMux.Handle(loginPath /* /login */, Middlewares(tracerMiddleware(loginPath), OptionsGetPost, corsAuthRateLimit, handleLoginMiddleware)(webProxyHandler))
+	webMux.Handle("/logout", Middlewares(tracerMiddleware("/logout"), OptionsGetOnly, corsAuthRateLimit)(handleLogout)) // TODO: make logout button in ts! POST?
+	webMux.Handle("/guestLogin", Middlewares(tracerMiddleware("/guestLogin"), OptionsPostOnly, rateLimitCtxMiddleware)(handleGuestLogin))
+	webMux.Handle("/isLoggedIn", Middlewares(tracerMiddleware("/isLoggedIn"), OptionsGetOnly, rateLimitCtxMiddleware)(handleIsLoggedIn))
+	// TODO: reenable for testing only! webMux.Handle("/testLogin/{emailEncoded}", rateLimitCtxMiddleware(OptionsPostOnly(handleTestLogin))) // TODO: remove later
+	webMux.Handle("/auth/{provider}", Middlewares(tracerMiddleware("/auth/{provider}"), OptionsGetOnly, corsAuthRateLimit)(authProviderHandler))   // TODO: getOnly ok?
+	webMux.Handle("/auth/{provider}/callback", Middlewares(tracerMiddleware("/auth/{provider}/callback"), corsAuthRateLimit)(authCallbackHandler)) // TODO: GET or POST?
 	// Biometrics endpoints TODO: (maybe add biometric provider?)
 	// TODO: server stores public key, encrypts a secret and sends to user. User uses their private key (unlocked by fingerprint) to decrypt the message and send it back.
-	//http.Handle("/biometrics/fingerprint/register-start", CorsAuthMiddleware(rateLimitCtxMiddleware(http.HandlerFunc(BeginFingerprintRegistration))))   // TODO: change middlewares and handler
-	//http.Handle("/biometrics/fingerprint/register-end", CorsAuthMiddleware(rateLimitCtxMiddleware(http.HandlerFunc(FinishFingerprintRegistration))))    // TODO: change middlewares and handler
-	//http.Handle("/biometrics/fingerprint/register-challenge", CorsAuthMiddleware(rateLimitCtxMiddleware(biometricFingerprintRegisterChallengeHandler))) // TODO: change middlewares and handler
-	//http.Handle("/biometrics/fingerprint/verify-challenge", CorsAuthMiddleware(rateLimitCtxMiddleware(biometricFingerprintVerifyChallengeHandler)))     // TODO: change middlewares and handler
+	//webMux.Handle("/biometrics/fingerprint/register-start", CorsAuthMiddleware(rateLimitCtxMiddleware(http.HandlerFunc(BeginFingerprintRegistration))))   // TODO: change middlewares and handler
+	//webMux.Handle("/biometrics/fingerprint/register-end", CorsAuthMiddleware(rateLimitCtxMiddleware(http.HandlerFunc(FinishFingerprintRegistration))))    // TODO: change middlewares and handler
+	//webMux.Handle("/biometrics/fingerprint/register-challenge", CorsAuthMiddleware(rateLimitCtxMiddleware(biometricFingerprintRegisterChallengeHandler))) // TODO: change middlewares and handler
+	//webMux.Handle("/biometrics/fingerprint/verify-challenge", CorsAuthMiddleware(rateLimitCtxMiddleware(biometricFingerprintVerifyChallengeHandler)))     // TODO: change middlewares and handler
 
 	println("Defining admin handlers")
 	whitelistuserGoHandler := Middlewares(wrapWriter, webAuthAdminMiddleware)(whitelistUserHandler) // TODO: validate works
@@ -346,56 +381,62 @@ func main() {
 	// Proxied to react
 	// Generalized react endpoints
 	// TODO: add context middleware or tracer middleware?
-	http.Handle("/_next", Middlewares(tracerMiddleware("/_next"))(unAuthedProxied)) // TODO: options middleware?
-	http.Handle("/", Middlewares(tracerMiddleware("/"))(unAuthedProxied))           // TODO: options middleware?
+	webMux.Handle("/_next", Middlewares(tracerMiddleware("/_next"))(unAuthedProxied)) // TODO: options middleware?
+	webMux.Handle("/", Middlewares(tracerMiddleware("/"))(unAuthedProxied))           // TODO: options middleware?
 
 	// Specific React/Next pages
-	http.Handle("/import/{variant}", Middlewares(tracerMiddleware("/import/{variant}"), OptionsGetOnly /* TODO: ensure ok*/)(authedProxied))                 // GET import is here (import item page) // TODO: options middleware?
-	http.Handle("/new/{variant}", Middlewares(tracerMiddleware("/new/{variant}"), OptionsGetOnly /* TODO: ensure ok*/)(authedProxied))                       // GET new item is here (new item page) // TODO: options middleware?
-	http.Handle("/view/{variant}/{entryId}", Middlewares(tracerMiddleware("/view/{variant}/{entryId}"), OptionsGetOnly /* TODO: ensure ok*/)(authedProxied)) // GET view item is here (view item page) // TODO: options middleware?
-	http.Handle("/list/{variant}", Middlewares(tracerMiddleware("/list/{variant}"), OptionsGetOnly /* TODO: ensure ok*/)(authedProxied))                     // GET list is here (list items page) // TODO: options middleware?
+	webMux.Handle("/import/{variant}", Middlewares(tracerMiddleware("/import/{variant}"), OptionsGetOnly /* TODO: ensure ok*/)(authedProxied))                 // GET import is here (import item page) // TODO: options middleware?
+	webMux.Handle("/new/{variant}", Middlewares(tracerMiddleware("/new/{variant}"), OptionsGetOnly /* TODO: ensure ok*/)(authedProxied))                       // GET new item is here (new item page) // TODO: options middleware?
+	webMux.Handle("/view/{variant}/{entryId}", Middlewares(tracerMiddleware("/view/{variant}/{entryId}"), OptionsGetOnly /* TODO: ensure ok*/)(authedProxied)) // GET view item is here (view item page) // TODO: options middleware?
+	webMux.Handle("/list/{variant}", Middlewares(tracerMiddleware("/list/{variant}"), OptionsGetOnly /* TODO: ensure ok*/)(authedProxied))                     // GET list is here (list items page) // TODO: options middleware?
 	// Error and test pages
-	http.Handle("/error/{errTxt}", Middlewares(tracerMiddleware("/err"), OptionsGetOnly /* TODO: ensure ok*/)(webProxyHandler)) // TODO: rate limit???? ctx middleware? auth middleware? // TODO: options middleware?
-	http.Handle("/testpage", Middlewares(tracerMiddleware("/testpage"), OptionsGetOnly /* TODO: ensure ok*/)(webProxyHandler))  // GET testpage is here (test page)       // TODO: REMOVE // TODO: options middleware?
+	webMux.Handle("/error/{errTxt}", Middlewares(tracerMiddleware("/err"), OptionsGetOnly /* TODO: ensure ok*/)(webProxyHandler)) // TODO: rate limit???? ctx middleware? auth middleware? // TODO: options middleware?
+	webMux.Handle("/testpage", Middlewares(tracerMiddleware("/testpage"), OptionsGetOnly /* TODO: ensure ok*/)(webProxyHandler))  // GET testpage is here (test page)       // TODO: REMOVE // TODO: options middleware?
 	// Admin pages (and admin backend endpoints)
-	http.Handle("/whitelistUser", Middlewares(tracerMiddleware("/whitelistUser"), OptionsGetPost /* TODO: ensure ok*/)(GetPostSplitterHandler(adminProxied, whitelistuserGoHandler))) // TODO: THIS! // TODO: options middleware?
+	webMux.Handle("/whitelistUser", Middlewares(tracerMiddleware("/whitelistUser"), OptionsGetPost /* TODO: ensure ok*/)(GetPostSplitterHandler(adminProxied, whitelistuserGoHandler))) // TODO: THIS! // TODO: options middleware?
 	// TODO: validate email, phone, etc endpoint (for links sent to phones, emails, etc)
 
 	println("Defining sensor data endpoints")
 	// TODO: this
 	// Sensor data endpoints
-	//http.Handle("/sensorData/{nodeName}", rfid.GetSensorDataHandler())           // TODO: middleware?
-	//http.Handle("/sensorDataSince/{nodeName}", rfid.GetSensorDataSinceHandler()) // TODO: middleware?
-	//http.Handle("/addSensorData/{nodeName}", rfid.AddSensorDataHandler())        // TODO: middleware?
+	routeChildMux("/sensorData", apiMux, sensorDataMux)
+	//sensorDataMux.Handle("/{nodeName}", rfid.GetSensorDataHandler())           // TODO: middleware?
+	//sensorDataMux.Handle("/{nodeName}/since", rfid.GetSensorDataSinceHandler()) // TODO: middleware?
+	//sensorDataMux.Handle("/{nodeName}/add", rfid.AddSensorDataHandler())        // TODO: middleware?
 
 	println("Defining db interaction endpoints")
 	// TODO: CORS db middlewares?
 	// Resolving Types
-	http.Handle("/db/pathFor/{id}", Middlewares(tracerMiddleware("/db/pathFor"), rateLimiter, ctxMiddleware /*TODO:OptionsGetOnly,*/, wrapWriter, authOrDenyMiddleware)(rfid.GetPageForIdHandler)) // TODO: DenyGuestMiddleware? // TODO: options middleware?
+	routeChildMux("/db", apiMux, dbMux)
+	dbMux.Handle("/pathFor/{id}", Middlewares(tracerMiddleware("/db/pathFor"), rateLimiter, ctxMiddleware /*TODO:OptionsGetOnly,*/, wrapWriter, authOrDenyMiddleware)(rfid.GetPageForIdHandler)) // TODO: DenyGuestMiddleware? // TODO: options middleware?
 	// Get handlers
 	// TODO: consider (probably not) changing GET to getting, POST to creating, PUT to importing?, patch to update, and DELETE to delete????
-	http.Handle("/db/get/{variant}/{id}", Middlewares(tracerMiddleware("/db/get"), rateLimiter /*TODO:OptionsGetOnly,*/, ctxMiddleware, wrapWriter, authOrDenyMiddleware)(getAnyCollectionHandler)) // TODO: options middleware?
-	http.Handle(imagesEndpoint+"{imageSubPath...}", Middlewares(tracerMiddleware("/db/images"), rateLimiter /*TODO:OptionsGetOnly,*/, ctxMiddleware, authOrDenyMiddleware)(getImageHandler))        // TODO: rate limiter ok here? // TODO: options middleware?
+	dbMux.Handle("/get/{variant}/{id}", Middlewares(tracerMiddleware("/db/get"), rateLimiter /*TODO:OptionsGetOnly,*/, ctxMiddleware, wrapWriter, authOrDenyMiddleware)(getAnyCollectionHandler)) // TODO: options middleware?
+	dbMux.Handle(imagesEndpoint+"{imageSubPath...}", Middlewares(tracerMiddleware("/db/images"), rateLimiter /*TODO:OptionsGetOnly,*/, ctxMiddleware, authOrDenyMiddleware)(getImageHandler))     // TODO: rate limiter ok here? // TODO: options middleware?
 	// Creation handlers
-	http.Handle("/db/create/{variant}", Middlewares(tracerMiddleware("/db/create/{variant}"), rateLimiter /*TODO:OptionsPostOnly,*/, ctxMiddleware, wrapWriter, authOrDenyMiddleware, rfidMiddleware, rfid.DenyGuestMiddleware)(rfid.CreateHandler)) // TODO: options middleware?
+	dbMux.Handle("/create/{variant}", Middlewares(tracerMiddleware("/db/create/{variant}"), rateLimiter /*TODO:OptionsPostOnly,*/, ctxMiddleware, wrapWriter, authOrDenyMiddleware, rfidMiddleware, rfid.DenyGuestMiddleware)(rfid.CreateHandler)) // TODO: options middleware?
 	// update handlers
-	http.Handle("/db/update/{variant}/{id}", Middlewares(tracerMiddleware("/db/update"), rateLimiter /*TODO:OptionsPostOnly,*/, ctxMiddleware, wrapWriter, authOrDenyMiddleware, rfid.DenyGuestMiddleware)(rfid.UpdateHandler)) // TODO: no rfid? // TODO: options middleware?
+	dbMux.Handle("/update/{variant}/{id}", Middlewares(tracerMiddleware("/db/update"), rateLimiter /*TODO:OptionsPostOnly,*/, ctxMiddleware, wrapWriter, authOrDenyMiddleware, rfid.DenyGuestMiddleware)(rfid.UpdateHandler)) // TODO: no rfid? // TODO: options middleware?
 	// import handlers
-	http.Handle("/db/import/{variant}", Middlewares(tracerMiddleware("/db/import"), rateLimiter /*TODO:OptionsPostOnly,*/, ctxMiddleware, wrapWriter, authOrDenyMiddleware, rfidMiddleware, rfid.DenyGuestMiddleware)(rfid.ImportHandler)) // TODO: options middleware?
+	dbMux.Handle("/import/{variant}", Middlewares(tracerMiddleware("/db/import"), rateLimiter /*TODO:OptionsPostOnly,*/, ctxMiddleware, wrapWriter, authOrDenyMiddleware, rfidMiddleware, rfid.DenyGuestMiddleware)(rfid.ImportHandler)) // TODO: options middleware?
 
 	// delete handlers
 	// TODO: enable! http.Handle("/db/delete/{endpt}/{id}", Middlewares(rateLimiter, ctxMiddleware, authOrDenyMiddleware, rfidMiddleware, rfid.AdminOnlyMiddleware)(rfid.DeleteHandler))
 	// List handlers
-	http.Handle("/db/list/{variant}", Middlewares(tracerMiddleware("/db/list"), rateLimiter /*TODO:OptionsGetOnly?,*/, ctxMiddleware, wrapWriter, authOrDenyMiddleware)(rfid.ListEntriesHandler))                                                // TODO: options middleware?
-	http.Handle("/db/subspeciesFor/{variant}", Middlewares(tracerMiddleware("/db/subspeciesFor"), rateLimiter, ctxMiddleware /*TODO:OptionsGetOnly,*/, wrapWriter, authOrDenyMiddleware)(rfid.ListSubspeciesHandler))                            // TODO: options middleware?
-	http.Handle("/sessionUserProjects", Middlewares(tracerMiddleware("/sessionUserProjects"), rateLimiter /*TODO:OptionsGetOnly,*/, ctxMiddleware, wrapWriter, authOrDenyMiddleware, rfid.DenyGuestMiddleware)(rfid.SessionUserProjectsHandler)) // TODO: DenyGuestMiddleware? Will guests only have public projects??? // TODO: options middleware?
+	dbMux.Handle("/list/{variant}", Middlewares(tracerMiddleware("/db/list"), rateLimiter /*TODO:OptionsGetOnly?,*/, ctxMiddleware, wrapWriter, authOrDenyMiddleware)(rfid.ListEntriesHandler))                     // TODO: options middleware?
+	dbMux.Handle("/subspeciesFor/{variant}", Middlewares(tracerMiddleware("/db/subspeciesFor"), rateLimiter, ctxMiddleware /*TODO:OptionsGetOnly,*/, wrapWriter, authOrDenyMiddleware)(rfid.ListSubspeciesHandler)) // TODO: options middleware?
+	// TODO: did not have parent path before, was: http.Handle("/sessionUserProjects", Middlewares(tracerMiddleware("/sessionUserProjects"), rateLimiter /*TODO:OptionsGetOnly,*/, ctxMiddleware, wrapWriter, authOrDenyMiddleware, rfid.DenyGuestMiddleware)(rfid.SessionUserProjectsHandler)) // TODO: DenyGuestMiddleware? Will guests only have public projects??? // TODO: options middleware?
+	// TODO: should move to db somehow?
+	rootMux.Handle("/sessionUserProjects", Middlewares(tracerMiddleware("/sessionUserProjects"), rateLimiter /*TODO:OptionsGetOnly,*/, ctxMiddleware, wrapWriter, authOrDenyMiddleware, rfid.DenyGuestMiddleware)(rfid.SessionUserProjectsHandler)) // TODO: DenyGuestMiddleware? Will guests only have public projects??? // TODO: options middleware?
 	// RedirectHandlers
-	http.Handle("/db/get/rfid/{id}", Middlewares(rateLimiter, ctxMiddleware)(getRfidHandler)) // TODO: require auth? this will let someone know if an id exists....
+	dbMux.Handle("/get/rfid/{id}", Middlewares(rateLimiter, ctxMiddleware)(getRfidHandler)) // TODO: require auth? this will let someone know if an id exists....
 	// Next endpt needs no authorization, but does have a rate limiter?? // TODO: rl?
-	http.Handle("/options/{optionsType}", Middlewares(tracerMiddleware("/options") /*TODO:OptionsGetOnly,*/, rateLimiter, internalOnlyMiddleware)(rfid.GetOptionsHandler)) // TODO: DenyGuestMiddleware? Guests should not be changing anything...
+	// TODO: did not have parent path before, was:http.Handle("/options/{optionsType}", Middlewares(tracerMiddleware("/options") /*TODO:OptionsGetOnly,*/, rateLimiter, internalOnlyMiddleware)(rfid.GetOptionsHandler)) // TODO: DenyGuestMiddleware? Guests should not be changing anything...
+	// TODO: should move to db somehow?
+	rootMux.Handle("/options/{optionsType}", Middlewares(tracerMiddleware("/options") /*TODO:OptionsGetOnly,*/, rateLimiter, internalOnlyMiddleware)(rfid.GetOptionsHandler)) // TODO: DenyGuestMiddleware? Guests should not be changing anything...
 
 	// TODO: static files (make sure security.txt and robots.txt are at the top level! also references to them should be top level!)
-	//http.Handle("/static/{filepath...}", getStaticFileHandler) // TODO: any other middlewares?
+	//rootMux.Handle("/static/{filepath...}", getStaticFileHandler) // TODO: any other middlewares?
 
 	// TODO: after ListenAndServe is called, also set api server health to ok?
 	if err = srv.ListenAndServe(); err != nil {
@@ -511,7 +552,7 @@ type temp struct {
 //		//}
 //	}
 //	if defaultExists {
-//		
+//
 //	}
 //	return "", errors.New("nothing found")
 //}
@@ -995,11 +1036,14 @@ func handleLoginMiddleware(viewHandler http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
-			viewHandler.ServeHTTP(w, r)
-		case http.MethodPost:
+			viewHandler.ServeHTTP(w, r) // GET THE LOGIN PAGE
+			return
+		case http.MethodPost: // TODO: DELETE
 			time.Sleep(1500 * time.Millisecond) // Make user wait for login, lower likelihood of attack
 			println("SHOULD NEVER BE HIT")      // TODO: THIS IS GETTING HIT!
 			// TODO: handleUserPassLogin(w, r)
+			http.Error(w, "Unsupported http request method: "+http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+			return
 		//case http.MethodDelete:
 		//	handleLogout.ServeHTTP(w, r) // TODO: ensure ok
 		default:
@@ -1504,7 +1548,7 @@ func newPassthroughHandler(config passthroughHandlerConfig) http.HandlerFunc {
 //	}
 //}
 
-const imagesEndpoint = "/db/images/" // MUST match PicsEndpoint in PicWithNotes.tsx // TODO: use?
+const imagesEndpoint = "/images/" // MUST match PicsEndpoint in PicWithNotes.tsx. (actually resolves to /db/images) // TODO: use?
 var getImageHandler http.HandlerFunc = func(w http.ResponseWriter, r *http.Request) {
 	// TODO: make sure authed?
 	ctx := r.Context()
@@ -1681,11 +1725,11 @@ var getAnyCollectionHandler http.HandlerFunc = func(w http.ResponseWriter, r *ht
 		uat := user.AccountType // TODO: del
 		if uat.IsAdmin() {      // TODO: del
 			uats = "Admin" // TODO: del
-		} else {                 // TODO: del
+		} else { // TODO: del
 			if uat.IsRegular() { // TODO: del
 				uats = "Regular user" // TODO: del
 			} // TODO: del
-		}                                                                                       // TODO: del
+		} // TODO: del
 		env.LogIfDev(ctx, fmt.Sprintf(`Getting page for user %s, who is %s`, user.Email, uats)) // TODO: del
 		if !user.IsAdmin() && out.Private {
 			if user.AccountType.IsGuest() {
@@ -2027,7 +2071,7 @@ var rfidReadHandler http.HandlerFunc = func(w http.ResponseWriter, r *http.Reque
 	println("trying to read from reader: " + readerName)
 	ctx := r.Context()
 	err := env.IfNotProd(ctx, func() error { // TODO: del later?
-		if readerName == goodTestRfid {      // TODO: remove later
+		if readerName == goodTestRfid { // TODO: remove later
 			// TODO: multiple? not just one id?
 			_, err := w.Write([]byte(rfid.EmptyTestPlateBinaryId().AsBase58()))
 			if err != nil {
@@ -2158,7 +2202,7 @@ var clearRfidTagHandler http.HandlerFunc = func(w http.ResponseWriter, r *http.R
 	ctx := r.Context()
 	toWriteBytes := [8]byte{0, 0, 0, 0, 0, 0, 0, 0} // TODO: ok?
 	writerName := shared.RfidReaderName(r.PathValue("writerName"))
-	validResponse := []byte("Cleared") // TODO: ok?
+	validResponse := []byte("Cleared")               // TODO: ok?
 	err := env.IfNotProd(r.Context(), func() error { // TODO: del later?
 		if writerName == goodTestRfid {
 			_, err := w.Write(validResponse)

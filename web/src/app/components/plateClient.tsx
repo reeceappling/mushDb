@@ -1,6 +1,7 @@
 'use client'
 
 import React, {JSX, useContext, useEffect, useState} from "react";
+import { Slider as BpSlider} from "@blueprintjs/core";
 import {IsValidNote, NewEntryNotes, Note, NotesFormArea} from "@/app/components/formSubcomponents/notes";
 import {
     AddCreatedQuadColFunction,
@@ -504,6 +505,30 @@ export function NumberSlider({min, max, label, defaultValue, onChange}:
         </Box>
     );
 }
+// export function NumberSlider2({min, max, label, defaultValue, onChange}:
+//                              {
+//                                  min: number,
+//                                  max: number,
+//                                  label: string,
+//                                  defaultValue: number,
+//                                  onChange: (value: number) => void,
+//                              }) {
+//     return (
+//         <Box sx={{width: 300}}> {/* TODO: fix box size*/}
+//             <BpSlider
+//                 min={min}
+//                 max={max}
+//                 initialValue={defaultValue}
+//                 // value={defaultValue}// TODO: was default value?
+//                 stepSize={1}
+//                 showTrackFill={false}// TODO: ok?
+//                 onRelease={onChange} // TODO: ok? may be ok without onChange...
+//                 disabled={false} // TODO: FIX
+//                 //onChange={onChange}// TODO: ok? may be ok without onChange...
+//             />
+//         </Box>
+//     );
+// }
 
 function CondensationCoverageSelector({coverage, updateParent}: {
     coverage?: number,
@@ -541,6 +566,46 @@ function OptionalSliderSelector({txt, label, initial, min, max, updateParent, de
         }}/>
     </div>
 }
+// function OptionalSliderSelector2({txt, initial, min, max, showDisabled, updateParent, def}: {
+//     txt: string,
+//     label: string,
+//     initial?: number,
+//     min: number,
+//     max: number,
+//     showDisabled: boolean,
+//     updateParent: (cov?: number) => void,
+//     def?: number,
+// }) {
+//
+//     const [isDefined, setIsUndefined] = useState(initial !== undefined)
+//     const defaultVal = initial || def || 50
+//     const [val, setVal] = useState(defaultVal)
+//     const updateVal = (v:number) => {
+//         setVal(v)
+//         updateParent && updateParent(v)
+//     }
+//     return <div className={"inlineChildren"}>
+//         <div>{txt}</div>
+//         {/* TODO: slider stuff should have white text. Slider should disappear when box unchecked */}
+//         {(showDisabled || isDefined) && <div className={"ccSelSlider"}>
+//             <BpSlider
+//                 min={min}
+//                 max={max}
+//                 initialValue={defaultVal}
+//                 value={val}
+//                 stepSize={1}
+//                 showTrackFill={false}// TODO: ok?
+//                 onRelease={updateVal} // TODO: ok? may be ok without onChange...
+//                 disabled={isDefined}
+//                 //onChange={updateVal}// TODO: ok? may be ok without onChange...
+//                 />
+//         </div>}
+//         <input className={"ml-[1rem]"} type="checkbox" checked={isDefined} onChange={() => {
+//             setIsUndefined(!isDefined)
+//             updateParent && updateParent(undefined)
+//         }}/>
+//     </div>
+// }
 
 export function PlateImportDisplay({}: ImportDisplayInput) {
     const {dispatch} = useModalContext();

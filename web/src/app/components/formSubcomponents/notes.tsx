@@ -1,12 +1,14 @@
 'use client'
 
 import * as React from "react";
-import {ChangeEvent, RefObject, SetStateAction, useEffect, useRef, useState} from "react";
+import {ChangeEvent, RefObject, SetStateAction, useCallback, useEffect, useRef, useState} from "react";
 import {AllEntries, Data, RevertableAreaProps} from "@/app/components/formSubcomponents/shared";
 import DateArea from "@/app/components/formSubcomponents/date";
 import {RemoveToggle} from "@/app/components/formSubcomponents/commonClient";
 import {dataFor, Subform} from "@/app/components/common";
 import {InitialNotesState} from "@/app/components/formSubcomponents/initialState";
+import {EditableText} from "@blueprintjs/core";
+import {DateInput} from "@blueprintjs/datetime";
 
 // TODO: USE THIS ONE LIKE EVERYWHERE FOR VIEWS!
 // TODO: Imports and New should use NewNotesForm
@@ -158,6 +160,7 @@ function RemoveNoteButton({disabled, click}: { disabled: boolean, click: () => v
     return <RemoveToggle disabled={disabled} click={click} keptTxt={"Delete Note"} removedTxt={"Don't Delete"}
                          keptClass={"removeButtonSmall"} removedClass={"basicButtonSmall"}/>
 }
+
 
 function RemoveNewNoteButton({click}: { click: () => void }) {
     return <RemoveNoteButton disabled={false} click={click}/>
@@ -713,6 +716,68 @@ export function SingleNoteV3(
         </>}
     </>
 }
+
+// export function SingleNoteV4(
+//     {
+//         initial,
+//         readonly,
+//         startEditing,
+//         updateParent,
+//         isNewSubAreaInViewPage = false,
+//     }: {
+//         initial?: Note
+//         readonly: boolean
+//         startEditing?: boolean
+//         updateParent?: (n: Data<Note>) => void
+//         isNewSubAreaInViewPage?: boolean
+//     }) {
+//     const defaultInitialNote = () => {
+//         return {time: new Date().getTime(), note: ""}
+//     }
+//     const [val, setVal] = useState<Data<Note>>({data: initial || defaultInitialNote(), disabled: false})
+//     const [noteDate, setNoteDate] = useState<Date>(initial? new Date(initial.time) : new Date())
+//     const updateDate = (d: Date)=>{
+//         setNoteDate(d)
+//         updateNote()
+//     }
+//     const updateNote = ()=>{
+//         let temp = {...val}
+//         temp.data.time = noteDate?.getTime() || 0 // TODO: FIX
+//         handleChangeNote(temp)
+//     }
+//
+//     const handleChangeNote = (updated: Data<Note>) => {
+//         setVal(updated)
+//         updateParent && updateParent(updated)
+//     }
+//     const formatDate = useCallback((date: Date) => date.toLocaleString(), []);
+//     const parseDate = (str: string) => {
+//         return new Date(str)
+//     }
+//
+//     return <>
+//         <div>
+//             <DateInput
+//                 todayButtonText={"Today"}
+//                 formatDate={formatDate}
+//                 onChange={(d)=>{
+//                     updateDate(parseDate(d||""))
+//                 }}
+//                 parseDate={parseDate}
+//                 placeholder="MM/DD/YYYY"
+//                 value={formatDate(noteDate)}/*TODO: FIX*//>
+//             <EditableText
+//                 multiline={true}
+//                 minLines={1}
+//                 maxLines={5}
+//                 fill={true}
+//                 disabled={readonly}
+//                 placeholder="Click to edit multiple lines..." // TODO: FIX
+//                 defaultValue={initial?.note || ""} // TODO: vs value?
+//             />
+//         </div>
+//     </>
+// }
 
 export function SingleNotePics(
     {

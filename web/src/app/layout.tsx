@@ -1,4 +1,11 @@
 import type { Metadata } from "next";
+// Blueprintjs imports
+import "normalize.css/normalize.css";
+import "@blueprintjs/core/lib/css/blueprint.css";
+// Optional: include if you installed @blueprintjs/icons
+//import "@blueprintjs/icons/lib/css/blueprint-icons.css";
+
+// Custom css
 import "./global.css"; // Also includes postcss/tailwind
 import "@/app/ui/global.css"
 import "@/app/ui/mostRecentImage.css"

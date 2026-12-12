@@ -41,6 +41,7 @@ import {AssertWaterJar} from "@/app/components/waterJarClient";
 import {AssertTransfer} from "@/app/components/transferClient";
 import {ErrorDisplay} from "@/app/components/formSubcomponents/commonClient";
 import {DepthContext, DepthProvider} from "@/app/components/formSubcomponents/depthContext/depth";
+import {Button, FormGroup, OverlayToaster, SegmentedControl, Toaster, ToastProps} from "@blueprintjs/core";
 
 // TODO: combine headers into a base header...
 const baseRequestHeaders = {
@@ -188,6 +189,20 @@ export function ViewInNewTabButton<T extends Entry>({entry}: { entry: T }) {
     return <EntryLinkWrapper props={{entry: entry, openInNewTab: true}}>
         <button className={"basicButtonSmall"}>{"View"}</button>
     </EntryLinkWrapper>
+}
+
+// Create singleton toaster
+const toaster: Toaster = await OverlayToaster.create({ position: "bottom" }); // TODO: USE!
+export function ShowToast(props: ToastProps){
+    toaster.show({ ...props });
+    /* Example:
+    ShowToast({
+        message: "Changes saved successfully.",
+        intent: Intent.SUCCESS, //none,primary,success,warning,danger
+        icon: "tick",
+        timeout: 3000,
+    })
+     */
 }
 
 export function ListItemsRequest(entryType: string, hideDisposed: boolean = false) {
@@ -438,15 +453,54 @@ export function ConfirmedCleanSelector(// TODO: validate works now via a test LC
                                         trueStr={"clean"} falseStr={"contaminated"}/>
 }
 
-export function YesNoSelector({pre, updateParent, initial, className}: {
+export function YesNoSelector({pre, updateParent, initial, className}: { // TODO: validate works fine
     pre: string,
     updateParent?: (v?: boolean) => void,
     initial?: boolean
     className?: string
 }) {
-    return <TwoValuePlusUnknownSelector pre={pre} updateParent={updateParent} initial={initial} trueStr={"yes"}
-                                        falseStr={"no"} className={className}/>
+    const [value, setValue] = useState<boolean | undefined>(initial?initial:false);
+
+    const toStringValue = (val?: boolean) => {
+        if (val === true) return "true";
+        if (val === false) return "false";
+        return "unknown";
+    };
+
+    const fromStringValue = (val: string): boolean | undefined => {
+        if (val === "true") return true;
+        if (val === "false") return false;
+        return undefined;
+    };
+
+    return (
+        <FormGroup label={pre} className={className/* TODO: ensure ok*/}>
+            <SegmentedControl
+                options={[
+                    { label: "Yes", value: "true" },
+                    { label: "No", value: "false" },
+                    { label: "Unknown", value: "unknown" },
+                ]}
+                value={toStringValue(value)}
+                onValueChange={(newValue) => {
+                    const updated = fromStringValue(newValue)
+                    setValue(updated)
+                    updateParent && updateParent(updated)
+                }}
+            />
+        </FormGroup>
+    );
 }
+
+// export function YesNoSelector({pre, updateParent, initial, className}: {
+//     pre: string,
+//     updateParent?: (v?: boolean) => void,
+//     initial?: boolean
+//     className?: string
+// }) {
+//     return <TwoValuePlusUnknownSelector pre={pre} updateParent={updateParent} initial={initial} trueStr={"yes"}
+//                                         falseStr={"no"} className={className}/>
+// }
 
 export function ConfirmedCleanArea(
     {
@@ -538,7 +592,19 @@ export function updateApiUrlFor(itemType: string, id: string) {
 
 // TODO: fix inputs and use this everywhere we can???
 export function CreateNewEntryButton(handler: { onSubmit: () => void }) {
-    return <button className={"greenButton buttonFullWidth"} onClick={handler.onSubmit}>{"Create!"}</button>
+    return <Button
+        intent="success"
+        onClick={handler.onSubmit}
+        size={"large"}
+        variant={"solid"/* TODO: minimal, outlined, solid */}
+        type={"submit"}
+        disabled={false} /* TODO: ????? */
+        /* icon={false}  TODO: ????? */
+        /* endIcon={false}  TODO: ????? */
+        fill={false}/* TODO: ok??? */
+        alignText={"center"}/* TODO: ok??? */
+    >Create</Button>
+    //return <button className={"greenButton buttonFullWidth"} onClick={handler.onSubmit}>{"Create!"}</button>
 }
 
 export function resolvePicsFormData(picsIn: SplitAllEntries<PicWithNotesForm, NewPicWithNotesForm>) {

@@ -34,6 +34,8 @@ import {getOptionsResponse} from "@/app/components/formSubcomponents/server";
 import {InitialNotesState} from "@/app/components/formSubcomponents/initialState";
 import * as React from "react";
 import {ImageLightbox} from "@/app/components/formSubcomponents/imageSelector";
+import {Button} from "@blueprintjs/core"
+import { TrashIcon } from "@blueprintjs/icons";
 
 
 export function RemoveToggle({disabled, click, keptClass, removedClass, keptTxt, removedTxt}: {
@@ -50,12 +52,40 @@ export function RemoveToggle({disabled, click, keptClass, removedClass, keptTxt,
                        click();
                    }}>{disabled ? removedTxt : keptTxt}</button>
 }
-
-export function RemoveButton({txt, click}: { click: () => void, txt: string }) {
-    return <button className={"removeButtonSmall"} onClick={(e) => {
+// TODO: use
+export function RemoveToggle2({disabled, click,keptTxt, removedTxt}: {
+    disabled: boolean,
+    click: () => void,
+    keptTxt: string,
+    removedTxt?: string
+}) {
+    const handleClick = (e:React.MouseEvent<HTMLElement, MouseEvent>) => {
         e.stopPropagation();
         click();
-    }}>{txt}</button>
+    }
+    return <Button
+        icon={disabled?"undo":"trash"}
+        size={"small"/* TODO: ok?*/}
+        intent={disabled?"warning":"danger"/* TODO: switched?*/}
+        // text={disabled ? removedTxt : keptTxt}
+        onClick={handleClick}/>
+}
+
+export function RemoveButton({txt, click}: { click: () => void, txt: string }) {
+    return <Button
+        icon="trash"
+        text={txt}// TODO: ok?
+        // TODO: className={"removeButtonSmall"}
+        size="small"
+        intent="danger"
+        onClick={(e) => {
+            e.stopPropagation();
+            click();
+        }}/>
+    // return <button className={"removeButtonSmall"} onClick={(e) => { // TODO: reenable if not works
+    //     e.stopPropagation();
+    //     click();
+    // }}>{txt}</button>
 }
 
 

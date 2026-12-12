@@ -9,6 +9,10 @@ import * as React from "react";
 import {useContext, useEffect, useState} from "react";
 import {DepthContext, DepthProvider} from "@/app/components/formSubcomponents/depthContext/depth";
 import {RemoveButton} from "@/app/components/formSubcomponents/commonClient";
+import {ItemRenderer, Select } from "@blueprintjs/select";
+import {MenuItem} from "@blueprintjs/core";
+
+// TODO: BlueprintJS add toasts for update errors, update successes, etc...
 
 export function UnmarshalAcl(input: any): ACL {
     if (typeof input !== 'object') {
@@ -133,6 +137,21 @@ export function ProjectsDisplay({readonly, initial, onClick, updateParent, allow
                 const canWrite = values[1]
                 return <div key={projName}>
                     {projectNameAreaFor(values)}
+                    <Select<string>
+
+                        items={["can view", "can edit"]}
+                        filterable={false}
+                                    // itemPredicate={filterFilm}
+                                    itemRenderer={renderSelectorString}
+                                    // noResults={<MenuItem disabled={true} text="No results." roleStructure="listoption" />}
+                                    onItemSelect={s => {
+                                        const newProjs = new Map(current).set(projName, s === "can edit") // TODO: do this for users too!
+                                        update(newProjs)
+                                    }}
+                                    // TODO: any more?
+                    >
+                        <Button text={selectedFilm?.title ?? "Select a film"} endIcon="double-caret-vertical" />
+                    </Select>
                     <SelectorFor options={["can view", "can edit"]} initial={canWrite ? "can edit" : "can view"}
                                  updateParent={s => {
                                      const newProjs = new Map(current).set(projName, s === "can edit") // TODO: do this for users too!
@@ -152,6 +171,24 @@ export function ProjectsDisplay({readonly, initial, onClick, updateParent, allow
         </TestAndValidate>
     </div>
 }
+
+const renderSelectorString: ItemRenderer<string> = (str, { handleClick, handleFocus, modifiers, query }) => {
+    if (!modifiers.matchesPredicate) {
+        return null;
+    }
+    return (
+        <MenuItem
+            active={modifiers.active}
+            disabled={modifiers.disabled}
+            key={str}
+            label={str}
+            onClick={handleClick}
+            onFocus={handleFocus}
+            roleStructure="listoption"
+            text={str}
+        />
+    );
+};
 
 export function AclProjectsDisplay({readonly, initial, onUsernClick, updateParent}: {
     readonly: boolean,

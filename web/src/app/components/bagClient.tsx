@@ -22,6 +22,7 @@ import {
     DisplayFormWrapper,
     DisplayInput,
     DoCreateRequest,
+    DoMultipartImportRequest,
     DoUpdateMultipartRequest,
     ExistingRecentSelector,
     FlexedArea,
@@ -31,7 +32,6 @@ import {
     ListPageItems,
     ListPageTable,
     ListTableColumn,
-    DoMultipartImportRequest,
     NewColumn,
     NewEntryFormWrapper,
     NewEntryInput,
@@ -71,12 +71,9 @@ import {SubstrateRecipeData} from "@/app/components/substrateRecipeServer";
 import {SpeciesData} from "@/app/components/speciesServer";
 import {SaleArea} from "@/app/components/saleClient";
 import {PcRunData, PcRunSelectorCloseable} from "@/app/components/pcRunServer";
-import {
-    ExistingSpeciesSubspeciesSelector,
-    SpeciesSubspeciesArea
-} from "@/app/components/speciesClient";
+import {ExistingSpeciesSubspeciesSelector, SpeciesSubspeciesArea} from "@/app/components/speciesClient";
 import {SubstrateBatchArea} from "@/app/components/substrateBatchClient";
-import WetnessSlider, {SliderOnlyIfUndefinedWithOpenButton} from "@/app/components/formSubcomponents/utils/slider";
+import {SliderOnlyIfUndefinedWithOpenButton} from "@/app/components/formSubcomponents/utils/slider";
 import {SubstrateBatchData, SubstrateBatchSelectorCloseable} from "@/app/components/substrateBatchServer";
 import TestAndValidate from "@/app/components/testing/untested";
 import {AclDisplay, MarshalAcl, TogglableAreaWithDepth, UnmarshalAcl} from "@/app/components/accessControlClient";
@@ -90,6 +87,8 @@ import {GetFilterSizes} from "@/app/components/formSubcomponents/server";
 import {SelectorFor} from "@/app/components/selector";
 import {PcRunArea} from "@/app/components/pcRunClient";
 import {ActionTypes, useModalContext} from "@/app/components/formSubcomponents/modalContext/modal";
+import {Button, MenuItem} from "@blueprintjs/core";
+import {ItemPredicate, ItemRenderer, Select} from "@blueprintjs/select";
 
 export function AssertBag(input: any): asserts input is BagData {
     if (typeof input !== 'object') {
@@ -244,35 +243,40 @@ export default function BagDisplay(
         DoUpdateMultipartRequest("bag", initial._id, formData, AssertBag, allCookies(cookies))
             .then(v => {
                 updateInitial(new BagData(v))
-                dispatch({type: ActionTypes.SET_MODAL_INFO, payload:{
+                dispatch({
+                    type: ActionTypes.SET_MODAL_INFO, payload: {
                         header: "Update Success",
                         text: "entry updated successfully",
                         isErr: false
-                    }})
+                    }
+                })
             })
             .catch(e => {
                 setErr("failed to update initial: " + JSON.stringify(e))
-                dispatch({type: ActionTypes.SET_MODAL_INFO, payload:{
+                dispatch({
+                    type: ActionTypes.SET_MODAL_INFO, payload: {
                         header: "Update Failed",
                         text: "failed to update: " + JSON.stringify(e),
                         isErr: true
-                    }})
+                    }
+                })
             })
     }
-    const isInnoculated = ()=>{
+    const isInnoculated = () => {
         return initial.species !== undefined
     }
-    const ovcs:()=>OnViewCreatorQuadCol[] = ()=>{
+    const ovcs: () => OnViewCreatorQuadCol[] = () => {
         const innoculated = isInnoculated()
         const disp = initial.disposed !== undefined
-        return (!disp)?[
-            ...((innoculated)?[OvcForNewFruit(initial._id, "bag", allCookies(cookies))]:[]),
+        return (!disp) ? [
+            ...((innoculated) ? [OvcForNewFruit(initial._id, "bag", allCookies(cookies))] : []),
             WriteRfidOvcArea(initial._id),
-            ...((innoculated)?[
+            ...((innoculated) ? [
                 {
                     txt: "Create Spore Print (+fruit)",
                     newCreationArea: (onCreate: AddCreatedTriColFunction) => {
-                        return <TestAndValidate todos={["not implemented yet, should also create fruit!", "Do MUCH later. Shortcut"]}>
+                        return <TestAndValidate
+                            todos={["not implemented yet, should also create fruit!", "Do MUCH later. Shortcut"]}>
                             <div>{"Not yet implemented!"}</div>
                         </TestAndValidate>
                     },
@@ -281,25 +285,27 @@ export default function BagDisplay(
                 {
                     txt: "Create Spore Swab (+fruit)",
                     newCreationArea: (onCreate: AddCreatedTriColFunction) => {
-                        return <TestAndValidate todos={["not implemented yet, should also create fruit!", "Do MUCH later. Shortcut"]}>
+                        return <TestAndValidate
+                            todos={["not implemented yet, should also create fruit!", "Do MUCH later. Shortcut"]}>
                             <div>{"Not yet implemented!"}</div>
                         </TestAndValidate>
                     },
                     needsTesting: true,
                 }
-            ]:[])
-        ]:[]
+            ] : [])
+        ] : []
     }
     return (
         <DisplayFormWrapper entryType={"bag"}>
             <ErrorDisplay err={err}/>
-            <ViewPageEntryID props={{id:data._id, txt:"Bag", entryType:"bag"}}/>
+            <ViewPageEntryID props={{id: data._id, txt: "Bag", entryType: "bag"}}/>
             <OnViewCreatorsQuadColArea OnViewCreators={ovcs()} readonly={readonly}/>
             <MostRecentImageDisplay data={initial.mostRecentImage}/>
             <FlexedArea>
                 <FlexedSinglesGroup>
                     <PcRunArea binaryId={initial.pcRun}/>
-                    <SubstrateRecipeArea id={data.recipe} readonly={true} txt={"Substrate recipe: "}/>{/* TODO: hover styling?*/}
+                    <SubstrateRecipeArea id={data.recipe} readonly={true}
+                                         txt={"Substrate recipe: "}/>{/* TODO: hover styling?*/}
                     <SubstrateBatchArea id={data.substrateBatch} txt={"Substrate batch: "}/>{/* TODO: hover styling?*/}
                     {filterSizeArea(initial.filterSize)}
                 </FlexedSinglesGroup>
@@ -309,31 +315,37 @@ export default function BagDisplay(
                     <DateArea pre={"Last Updated: "} readonly={true} when={initial.lastUpdated}/>
                     <DisposedDisplay initial={initial.disposed} setDisposedOnParent={setDisposed} readonly={readonly}/>
                 </FlexedSinglesGroup>
-                {isInnoculated()&&<FlexedSinglesGroup>
+                {isInnoculated() && <FlexedSinglesGroup>
                     <KnownFruitableArea initial={initial.knownFruitable} doSelect={setKnownFruitable}
                                         readonly={readonly}
                                         headerLevel={headerLevel}/>
                     <SaleArea sale={initial.sale} setSale={setSale} readonly={readonly} canCreateSale={true}/>
                 </FlexedSinglesGroup>}
                 <FlexedSinglesGroup>
-                    {isInnoculated()&&<GensFormDisplay gensSinceSpore={initial.genSpore} gensSinceFruitOrSpore={initial.genFruitOrSpore}/>}
-                    {(initial.wetness||readonly) ? <WetnessDisplay data-testid="wetness-display" value={initial.wetness}/> : <SliderOnlyIfUndefinedWithOpenButton data-testid="wetness-display" text={"Wetness"} defaultValue={5} onChange={setWetness}/>}
+                    {isInnoculated() && <GensFormDisplay gensSinceSpore={initial.genSpore}
+                                                         gensSinceFruitOrSpore={initial.genFruitOrSpore}/>}
+                    {(initial.wetness || readonly) ?
+                        <WetnessDisplay data-testid="wetness-display" value={initial.wetness}/> :
+                        <SliderOnlyIfUndefinedWithOpenButton data-testid="wetness-display" text={"Wetness"}
+                                                             defaultValue={5} onChange={setWetness}/>}
                 </FlexedSinglesGroup>
-                {isInnoculated()&&<FlexedSinglesGroup>
+                {isInnoculated() && <FlexedSinglesGroup>
                     <SpeciesSubspeciesArea species={initial.species} subspecies={initial.subspecies}/>
                     <ParentDisplay parent={initial.parent} parentType={initial.parentType}/>
                     <InnocDisplay innoc={initial.innoc}/>
                 </FlexedSinglesGroup>}
             </FlexedArea>
 
-            {isInnoculated()&&<TransfersOutDisplay thisId={initial._id} thisEntryType={"bag"} /*validTypesTo={["plate"]} TODO: on go side*/
-                                 transfersOut={initial.transfersOut} requireConfirmation={true/* TODO: ok?*/}
-                                 allowNewTransferCreation={true}/>}
+            {isInnoculated() && <TransfersOutDisplay thisId={initial._id}
+                                                     thisEntryType={"bag"} /*validTypesTo={["plate"]} TODO: on go side*/
+                                                     transfersOut={initial.transfersOut}
+                                                     requireConfirmation={true/* TODO: ok?*/}
+                                                     allowNewTransferCreation={true}/>}
             <PicsDisplay pix={initial.pics || []} readonly={readonly} updateParent={setPics}/>{/* Pics */}
             {/* Flushes */}
-            {isInnoculated()&&<PicsDisplay pix={initial.flushes || []} readonly={readonly}
-                         updateParent={setFlushes} addButtonText={"Create New Flush"}
-                         sectionHeader={"Flushes: "}/>}
+            {isInnoculated() && <PicsDisplay pix={initial.flushes || []} readonly={readonly}
+                                             updateParent={setFlushes} addButtonText={"Create New Flush"}
+                                             sectionHeader={"Flushes: "}/>}
 
             <ContamsDisplay initial={initial.contamination || []} updateParent={setContams}
                             readonly={readonly} headerLevel={headerLevel}/>
@@ -349,8 +361,9 @@ export default function BagDisplay(
     )
 }
 
-export function WetnessDisplay({value,text}: { value?: number, text?: string}) {
-    return <div data-testid="wetness-display" role={"status"}>{(text||"Wetness")+": " + (value ? value + "/10" : "unknown")}</div>
+export function WetnessDisplay({value, text}: { value?: number, text?: string }) {
+    return <div data-testid="wetness-display"
+                role={"status"}>{(text || "Wetness") + ": " + (value ? value + "/10" : "unknown")}</div>
 }
 
 // const filterSizeSelector = (setFilterSize: (f?: string) => void, filterSize?: string) => {
@@ -399,19 +412,23 @@ export function NewBagForm({handlers, substrateBatchIn, pcRunIn}: {
         DoCreateRequest("bag", body, AssertBag, allCookies(cookies))
             .then(v => {
                 handlers.onCreate ? handlers.onCreate(new BagData(v)) : console.log("no onCreate provided")
-                dispatch({type: ActionTypes.SET_MODAL_INFO, payload:{
+                dispatch({
+                    type: ActionTypes.SET_MODAL_INFO, payload: {
                         header: "Create Success",
                         text: "entry created successfully",
                         isErr: false
-                    }})
+                    }
+                })
             })
             .catch(e => {
                 setErr(JSON.stringify(e))
-                dispatch({type: ActionTypes.SET_MODAL_INFO, payload:{
+                dispatch({
+                    type: ActionTypes.SET_MODAL_INFO, payload: {
                         header: "Create Failure",
                         text: "entry failed to create: " + JSON.stringify(e),
                         isErr: true
-                    }})
+                    }
+                })
             })
     }
     return (
@@ -432,7 +449,7 @@ export function NewBagForm({handlers, substrateBatchIn, pcRunIn}: {
             {/* Write tag area */}
             <ReaderWriterSelector txt={"Write to: "} onSelect={setWriteTagTo}/>
             {/* SUBMIT AREA */}
-            <button className={"greenButton buttonFullWidth"} onClick={e=>{
+            <button className={"greenButton buttonFullWidth"} onClick={e => {
                 e.stopPropagation()
                 newBagSubmit()
             }}>{"Create New Bag"}</button>
@@ -457,10 +474,10 @@ export function BagImportDisplay({headerLevel}: ImportDisplayInput) {
     const [writeTagTo, setWriteTagTo] = useState<string | undefined>(undefined)
     const [err, setErr] = useState<string | undefined>(undefined)
     const cookies = useContext(CookiesContext)
-    useEffect(()=>{
+    useEffect(() => {
         // Set initial seal date on first load
         setSealDate(Date.now())
-    },[])
+    }, [])
     const submitImportBag = () => {
         const reqd = new Map<string, any>([
             ['recipe', recipe],
@@ -488,19 +505,23 @@ export function BagImportDisplay({headerLevel}: ImportDisplayInput) {
         }
         formData.set("data", JSON.stringify(dataObj))
         imageFile && formData.set("img", imageFile, "img")
-        const dispatchUpdate = (isErr:boolean, text:string)=>{
-            if(isErr){
-                dispatch({type: ActionTypes.SET_MODAL_INFO, payload:{
+        const dispatchUpdate = (isErr: boolean, text: string) => {
+            if (isErr) {
+                dispatch({
+                    type: ActionTypes.SET_MODAL_INFO, payload: {
                         header: "Creation failed",
                         text: text,
                         isErr: true
-                    }})
+                    }
+                })
             } else {
-                dispatch({type: ActionTypes.SET_MODAL_INFO, payload:{
+                dispatch({
+                    type: ActionTypes.SET_MODAL_INFO, payload: {
                         header: "Creation successful",
                         text: text,
                         isErr: false
-                    }})
+                    }
+                })
             }
         }
         DoMultipartImportRequest(formData, "bag", AssertBag, setErr, allCookies(cookies), dispatchUpdate)
@@ -568,7 +589,7 @@ export function BagSelector(
     }: {
         doSelect: (val: BagData | undefined) => void,
         allowCreate?: boolean
-        hideDisposed?:boolean
+        hideDisposed?: boolean
     }) {
     const table = (items: BagData[]): JSX.Element => {
         return <BagSelectorTable data={items} onClick={doSelect}/>
@@ -580,7 +601,92 @@ export function BagSelector(
     </ExistingRecentSelector>
 }
 
-export function FilterSizeSelector(
+export interface FilterSize {
+    k: string;
+    v: string;
+}
+
+const renderFilterSize: ItemRenderer<FilterSize> = (fs, {handleClick, handleFocus, modifiers, query}) => {
+    if (!modifiers.matchesPredicate) {
+        return null;
+    }
+    return (
+        <MenuItem
+            active={modifiers.active}
+            disabled={modifiers.disabled}
+            key={fs.k}
+            label={fs.k} // TODO: ok?
+            onClick={handleClick}
+            onFocus={handleFocus}
+            roleStructure="listoption"
+            text={`${fs.v}`}
+        />
+    );
+};
+
+const filterFilters: ItemPredicate<FilterSize> = (query, fs, _index, exactMatch) => {
+    const normalizedTitle = fs.k;
+    const normalizedQuery = query.toLowerCase();
+
+    if (exactMatch) {
+        return normalizedTitle === normalizedQuery;
+    } else {
+        return `${fs.k}`.indexOf(normalizedQuery) >= 0; // TODO: ok?
+    }
+};
+
+
+// export interface Option<T>{
+//     value: T;
+//     label: string;
+// }
+// interface ApiOptionsSelectProps<T> {
+//     value: Option<T> | null;
+//     onChange: (option: Option<T>) => void;
+//     disabled?: boolean;
+// }
+// async function fetchOptions(): Promise<Option<string>[]> {
+//     const fsMap = await GetFilterSizes()
+//     return fsMap.entries().toArray().map(([k,v]):Option<string>=>{
+//         return {label:k,value:v}
+//     })
+//
+// }
+//
+// const OptionSelect = Select<Option<string>>;
+// export function ApiOptionsSelect({ value, onChange, disabled }: ApiOptionsSelectProps<string>) {
+//     const { data: options, isLoading, isError } = useQuery({
+//         queryKey: ['options'],
+//         queryFn: fetchOptions,
+//     });
+//
+//     return (
+//         <OptionSelect
+//             items={options ?? []}
+//             filterable={false}
+//             disabled={disabled || isLoading || isError}
+//             itemRenderer={(option, { handleClick, modifiers }) => (
+//                 <MenuItem
+//                     key={option.value}
+//                     text={option.label}
+//                     active={modifiers.active}
+//                     selected={value?.value === option.value}
+//                     onClick={handleClick}
+//                 />
+//             )}
+//             onItemSelect={(option) => onChange(option)}
+//             noResults={<MenuItem disabled text="No options found" />}
+//         >
+//             <Button
+//                 text={isLoading ? 'Loading...' : value ? value.label : 'Select an option'}
+//                 rightIcon="double-caret-vertical" // TODO: ????
+//                 disabled={disabled || isLoading || isError}
+//             />
+//         </OptionSelect>
+//     );
+// }
+
+export function FilterSizeSelector( // TODO: validate works properly
     {current, onSelect}: {
         current?: string,
         onSelect?: (ab?: string) => void
@@ -592,12 +698,61 @@ export function FilterSizeSelector(
     if (isPending || error !== null) {
         return <div>{isPending ? "FILTER SIZE SELECTOR LOADING" : "FILTER SIZE SELECTOR ERROR: " + error.message}</div>
     }
-    return <SelectorFor disabled={onSelect === undefined} options={["", ...data.keys()]} initial={current || ""}
-                        updateParent={(s) => {
-                            if (s === "") {
-                                onSelect && onSelect(undefined)
-                            }
-                            onSelect && onSelect(s as string)
-                        }
-                        }/>
+
+    const [selectedFS, setSelectedFS] = React.useState<FilterSize | undefined>();
+    const onSizeSelect = (fs?: FilterSize) => {
+        if (onSelect) {
+            setSelectedFS(fs)
+            onSelect(fs ? fs.v : undefined) // TODO: v ok?
+        }
+    }
+    const handleKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+        if (e.key === "Escape") {
+            e.stopPropagation();
+            onSizeSelect(undefined);
+        }
+    }
+    const itemsForData = ():FilterSize[]=>{
+        return data.entries().map((ks): FilterSize => { // TODO: has to be a better way to do this
+            return {k: ks[0], v: ks[1]}
+        }).toArray()
+    }
+    return (
+        <Select<FilterSize>
+            items={itemsForData()}
+            disabled={onSelect === undefined}
+            itemPredicate={filterFilters}
+            scrollToActiveItem={true}
+            itemRenderer={renderFilterSize}
+            noResults={<MenuItem disabled={true} text="No results." roleStructure="listoption"/>}
+            onItemSelect={onSizeSelect}
+        >
+            <Button
+                text={selectedFS?.k ?? "Select a filter size"}
+                endIcon="double-caret-vertical"
+                onKeyDown={handleKeyDown}/>
+        </Select>
+    );
 }
+
+// export function FilterSizeSelector(
+//     {current, onSelect}: {
+//         current?: string,
+//         onSelect?: (ab?: string) => void
+//     }) {
+//     const {isPending, error, data} = useQuery({
+//         queryKey: ['filterSizes'],
+//         queryFn: GetFilterSizes,
+//     })
+//     if (isPending || error !== null) {
+//         return <div>{isPending ? "FILTER SIZE SELECTOR LOADING" : "FILTER SIZE SELECTOR ERROR: " + error.message}</div>
+//     }
+//     return <SelectorFor disabled={onSelect === undefined} options={["", ...data.keys()]} initial={current || ""}
+//                         updateParent={(s) => {
+//                             if (s === "") {
+//                                 onSelect && onSelect(undefined)
+//                             }
+//                             onSelect && onSelect(s as string)
+//                         }
+//                         }/>
+// }
